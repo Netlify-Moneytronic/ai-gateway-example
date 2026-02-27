@@ -75,31 +75,48 @@ const sendPrompt = async () => {
 
   // Send to OpenAI
   openaiLoading.value = true
-  fetch('/api/openai', {
-    method: 'POST',
-    body: JSON.stringify(openaiChatHistory.value)
-  })
-    .then(async (res) => {
-      if (res.ok) {
-        const response = await res.json()
-        openaiChatHistory.value.push({
-          role: 'assistant',
-          content: response?.message
-        })
-      } else {
-        throw new Error('OpenAI API request failed')
+  try {
+    const res = await fetch('/api/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(openaiChatHistory.value)
+    })
+
+    if (!res.ok) {
+      throw new Error('OpenAI API request failed')
+    }
+
+    const assistantMessage: Message = {
+      role: 'assistant',
+      content: ''
+    }
+    openaiChatHistory.value.push(assistantMessage)
+
+    const reader = res.body?.getReader()
+    if (!reader) {
+      const response = await res.json()
+      assistantMessage.content = response?.message ?? ''
+    } else {
+      const decoder = new TextDecoder()
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (value) {
+          assistantMessage.content += decoder.decode(value, { stream: true })
+          scrollToEnd('openai')
+        }
       }
+      assistantMessage.content += decoder.decode()
+    }
+  } catch (error) {
+    openaiChatHistory.value.push({
+      role: 'system',
+      content: 'Sorry, an error occurred with OpenAI.'
     })
-    .catch((error) => {
-      openaiChatHistory.value.push({
-        role: 'system',
-        content: 'Sorry, an error occurred with OpenAI.'
-      })
-    })
-    .finally(() => {
-      openaiLoading.value = false
-      scrollToEnd('openai')
-    })
+  } finally {
+    openaiLoading.value = false
+    scrollToEnd('openai')
+  }
 
   // Send to Anthropic
   anthropicLoading.value = true
@@ -174,7 +191,7 @@ const sendPrompt = async () => {
             <img src="/openai.svg" alt="OpenAI Logo" class="w-6 h-6 logo-container" />
             <h2 class="text-base font-semibold text-white">OpenAI</h2>
           </div>
-          <span class="text-xs text-white/60">GPT 5.2 Pro</span>
+          <span class="text-xs text-white/60">GPT 5.2</span>
         </div>
 
         <div class="bg-[#1C1C1C] rounded-2xl shadow-lg flex-1 flex flex-col min-h-0">
